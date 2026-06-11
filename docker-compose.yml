@@ -1,9 +1,9 @@
-name: appscope
+name: shopifyscraper
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: appscope-postgres
+    container_name: shopifyscraper-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-appscope}
@@ -21,7 +21,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: appscope-redis
+    container_name: shopifyscraper-redis
     restart: unless-stopped
     ports:
       - "6379:6379"
@@ -37,7 +37,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: appscope-api
+    container_name: shopifyscraper-api
     restart: unless-stopped
     command: uvicorn apps.api.main:app --host 0.0.0.0 --port 8000 --reload
     env_file:
@@ -63,7 +63,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: appscope-worker
+    container_name: shopifyscraper-worker
     restart: unless-stopped
     command: celery -A apps.scraper.celery_app:celery_app worker --loglevel=INFO --concurrency=2
     env_file:
@@ -88,7 +88,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: appscope-beat
+    container_name: shopifyscraper-beat
     restart: unless-stopped
     command: celery -A apps.scraper.celery_app:celery_app beat --loglevel=INFO
     env_file:

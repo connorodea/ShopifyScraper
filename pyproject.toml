@@ -1,7 +1,7 @@
 [project]
-name = "shopify-app-intel"
+name = "shopifyscraper"
 version = "0.1.0"
-description = "Shopify App Store intel pipeline: scrape -> rank -> generate PRDs."
+description = "ShopifyScraper — Shopify App Store intel pipeline: scrape -> rank -> generate PRDs."
 requires-python = ">=3.12"
 authors = [{ name = "Connor O'Dea" }]
 

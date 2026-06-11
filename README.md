@@ -1,4 +1,8 @@
-# AppScope — Shopify App Store intel pipeline
+# ShopifyScraper — Shopify App Store intel pipeline
+
+> Codename **AppScope**. Three-phase pipeline that scrapes every Shopify App
+> Store listing, scores market opportunities from the dataset, and
+> auto-generates PRDs for the top buildable openings.
 
 Three-phase pipeline driven by `shopify-app-intel-spec.json`:
 
