@@ -43,15 +43,39 @@ docker-compose.yml
 Makefile
 ```
 
-## Quick start (step 1 scaffold)
+## Quick start
 
 ```bash
 make env             # writes .env from .env.example
 make install         # creates .venv, installs deps
+make install-cli     # symlinks `shopscraper` into /opt/homebrew/bin (one-time)
 make up              # starts postgres + redis
 make migrate         # applies initial schema
-make test            # smoke tests on the scaffold
+make test            # full test suite
 ```
+
+## `shopscraper` system-wide CLI
+
+After `make install-cli`, the whole pipeline is reachable from anywhere:
+
+```bash
+shopscraper scrape discover                       # sitemap → apps + categories
+shopscraper scrape scrape-listing loop-returns    # one listing
+shopscraper scrape scrape-catalog --limit 100     # tier-4 metadata
+shopscraper scrape scrape-reviews loop-returns    # 1-star → 2-star → all
+shopscraper scrape scrape-tier-1 --limit 10       # tier-1 reviews
+
+shopscraper analyze metrics                       # app + category metrics
+shopscraper analyze returns-deepdive              # thesis gate
+shopscraper analyze run                           # full phase-2
+shopscraper analyze score                         # rerank after scoring.yaml edit
+
+shopscraper prds list-opportunities               # dry-run preview
+shopscraper prds generate                         # top-5 PRDs to disk
+```
+
+The wrapper at `scripts/shopscraper` activates the project venv, so deps stay
+isolated. Set `SHOPSCRAPER_HOME=...` to point it at a non-default repo location.
 
 Run the FastAPI dev server:
 

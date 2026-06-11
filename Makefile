@@ -28,6 +28,18 @@ install:  ## Create venv and install dev deps
 	$(PYTHON) -m venv .venv
 	. .venv/bin/activate && pip install --upgrade pip setuptools wheel && pip install -e ".[dev]"
 
+.PHONY: install-cli
+install-cli:  ## Symlink the `shopscraper` wrapper into /opt/homebrew/bin
+	@chmod +x scripts/shopscraper
+	@ln -sf "$(PWD)/scripts/shopscraper" /opt/homebrew/bin/shopscraper
+	@echo "installed: /opt/homebrew/bin/shopscraper -> $(PWD)/scripts/shopscraper"
+	@shopscraper --help | head -5
+
+.PHONY: uninstall-cli
+uninstall-cli:  ## Remove the symlinked `shopscraper` wrapper
+	@rm -f /opt/homebrew/bin/shopscraper
+	@echo "removed /opt/homebrew/bin/shopscraper"
+
 ##@ Docker
 .PHONY: up
 up:  ## Start postgres + redis (infrastructure only)
