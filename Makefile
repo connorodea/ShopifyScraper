@@ -99,8 +99,16 @@ scrape-tier-1:  ## Tier-1 review crawl (returns + adjacent categories first)
 	$(PYTHON) -m apps.scraper.cli scrape-tier-1
 
 .PHONY: analyze
-analyze:  ## Compute metrics + complaint clusters + exports (step 4-5)
+analyze:  ## Full phase-2 run: metrics + tier-1 complaint mining + deepdive
 	$(PYTHON) -m apps.analysis.cli run
+
+.PHONY: metrics
+metrics:  ## Per-app + category metrics only (no LLM, fast)
+	$(PYTHON) -m apps.analysis.cli metrics
+
+.PHONY: returns-deepdive
+returns-deepdive:  ## Run the returns-thesis gate (returns_deepdive.csv)
+	$(PYTHON) -m apps.analysis.cli returns-deepdive
 
 .PHONY: prds
 prds:  ## Generate top-N PRDs for review (step 6)
