@@ -223,15 +223,27 @@ async def detect_delistings(
 
     Caller must have already called `mark_apps_seen` for everything currently
     in the sitemap.
+
+    Empty `seen_handles` is treated as "discovery returned nothing" (a flaky
+    upstream, not a legitimate empty catalog) and is a no-op — bailing here
+    prevents a catalog-wide delisting if `discover_all_apps` silently fails.
     """
+    from datetime import timedelta
+
     from sqlalchemy import update
 
+    if not seen_handles:
+        logger.warning("detect_delistings_skipped_empty_seen", reason="empty_input")
+        return 0
+
     now = datetime.now(UTC)
+    cutoff = now - timedelta(days=cutoff_days)
     stmt = (
         update(App)
         .where(
-            App.app_handle.not_in(seen_handles) if seen_handles else True,
+            App.app_handle.not_in(seen_handles),
             App.delisted_at.is_(None),
+            App.last_seen_at < cutoff,
         )
         .values(delisted_at=now)
     )
