@@ -115,8 +115,12 @@ score:  ## Re-score categories from cached metrics (fast, no re-mining)
 	$(PYTHON) -m apps.analysis.cli score
 
 .PHONY: prds
-prds:  ## Generate top-N PRDs for review (step 6)
+prds:  ## Generate top-N PRDs (step 6) — STOPS for human review
 	$(PYTHON) -m apps.prdgen.cli generate
+
+.PHONY: list-opportunities
+list-opportunities:  ## Dry-run: show top-N selected opportunities without calling the LLM
+	$(PYTHON) -m apps.prdgen.cli list-opportunities
 
 ##@ Quality
 .PHONY: fmt

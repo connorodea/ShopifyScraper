@@ -1,0 +1,24 @@
+# Manual overrides for PRD generation.
+#
+# - `pin`: categories that get the top slots in this exact order, regardless
+#          of scoring rank.
+# - `exclude`: categories never selected, even if they top the ranking.
+# - `returns_slot_1`: when true (default), slot #1 is reserved for the
+#   returns-disposition app IF the data supports it
+#   (fixable_complaint_density_min and pricing_ceiling_min satisfied).
+#   The PRD generator uses the returns-specific prompt for this slot.
+
+pin: []
+
+exclude: []
+
+returns_slot_1: true
+
+# Thresholds for the returns-slot-1 gate.
+returns_slot_1_gate:
+  # Fraction of clusters in any returns category that must be marked
+  # fixable_by_software for the slot to activate.
+  fixable_complaint_density_min: 0.5
+  # The returns category's pricing_ceiling_p90 must clear this dollar
+  # value for the unit economics to support a $50k/mo target.
+  pricing_ceiling_min: 150.0
