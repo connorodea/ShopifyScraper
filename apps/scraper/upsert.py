@@ -24,7 +24,7 @@ from apps.logging_setup import get_logger
 from apps.scraper.listing_parser import ListingRecord
 from apps.scraper.reviews_parser import ReviewRecord
 from apps.scraper.sitemap import DiscoveredApp, DiscoveredCategory
-from db.models import App, AppCategory, AppPricingPlan, Category, Review
+from db.models import App, AppCategory, AppPricingPlan, Category, OpportunityScore, Review
 
 logger = get_logger(__name__)
 
@@ -363,4 +363,49 @@ async def detect_delistings(
         .values(delisted_at=now)
     )
     result = await session.execute(stmt)
+    return result.rowcount or 0
+
+
+# ---------------------------------------------------------------------------
+# Opportunity scores (phase 5)
+# ---------------------------------------------------------------------------
+
+async def upsert_opportunity_scores(
+    session: AsyncSession,
+    *,
+    rows: list[dict[str, Any]],
+    scored_on: date | None = None,
+) -> int:
+    """Upsert scored category rows. Conflict key is (category_handle, scored_on).
+
+    Each row should contain:
+      category_handle, composite_score, component_scores (dict),
+      evidence (dict), rank_position.
+    """
+    if not rows:
+        return 0
+    scored_on = scored_on or date.today()
+    payload = [
+        {
+            "category_handle": r["category_handle"],
+            "scored_on": scored_on,
+            "composite_score": r.get("composite_score"),
+            "component_scores": r.get("component_scores"),
+            "evidence": r.get("evidence"),
+            "rank_position": r.get("rank_position"),
+        }
+        for r in rows
+    ]
+    stmt = pg_insert(OpportunityScore).values(payload)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["category_handle", "scored_on"],
+        set_={
+            "composite_score": stmt.excluded.composite_score,
+            "component_scores": stmt.excluded.component_scores,
+            "evidence": stmt.excluded.evidence,
+            "rank_position": stmt.excluded.rank_position,
+        },
+    )
+    result = await session.execute(stmt)
+    logger.info("upsert_opportunity_scores", rows=len(payload), touched=result.rowcount or 0)
     return result.rowcount or 0

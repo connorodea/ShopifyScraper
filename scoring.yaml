@@ -1,0 +1,35 @@
+# Opportunity scoring weights + per-category founder-moat overrides.
+#
+# Composite is a weighted sum of six components, each pre-normalized to [0, 1].
+# Edit and re-run `make score` to rerank.
+
+weights:
+  category_demand_velocity: 0.25
+  incumbent_weakness: 0.25
+  complaint_density_fixable_by_software: 0.20
+  pricing_ceiling: 0.15
+  low_new_entrant_competition: 0.10
+  founder_moat_fit: 0.05
+
+# Per-category founder-moat fit (0-10, will be normalized to 0-1).
+# Default is 5 (neutral). Returns / reverse logistics / post-purchase get the
+# user's documented edge.
+founder_moat_fit:
+  default: 5
+  patterns:
+    # Returns thesis - operations / reverse logistics domain expertise.
+    returns-and-exchanges: 10
+    returns-and-warranty: 10
+    post-purchase: 9
+    order-tracking: 7
+    warehouse: 8
+    inventory: 7
+    fulfillment: 7
+
+# Manual pin / exclude list — the scorer honors these.
+# Pinned categories rank in the listed order even if scores would invert.
+# Excluded categories are dropped from opportunity_ranking entirely.
+pin:
+  []
+exclude:
+  - "marketing-and-conversion-discounts"  # commoditized, low margin
