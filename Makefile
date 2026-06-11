@@ -1,0 +1,123 @@
+SHELL := /usr/bin/env bash
+.DEFAULT_GOAL := help
+
+# Load .env if present so Alembic + cli scripts see DATABASE_URL etc.
+ifneq (,$(wildcard .env))
+  include .env
+  export
+endif
+
+PYTHON ?= python3.12
+COMPOSE ?= docker compose
+COMPOSE_INFRA = $(COMPOSE)
+COMPOSE_APP = $(COMPOSE) --profile app
+
+.PHONY: help
+help:  ## Show this help
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage: make \033[36m<target>\033[0m\n\nTargets:\n"} \
+		/^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2 } \
+		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) }' $(MAKEFILE_LIST)
+
+##@ Environment
+.PHONY: env
+env:  ## Copy .env.example to .env (idempotent — does not overwrite)
+	@test -f .env && echo ".env already exists" || (cp .env.example .env && echo "wrote .env")
+
+.PHONY: install
+install:  ## Create venv and install dev deps
+	$(PYTHON) -m venv .venv
+	. .venv/bin/activate && pip install --upgrade pip setuptools wheel && pip install -e ".[dev]"
+
+##@ Docker
+.PHONY: up
+up:  ## Start postgres + redis (infrastructure only)
+	$(COMPOSE_INFRA) up -d postgres redis
+
+.PHONY: up-app
+up-app:  ## Start full stack (postgres, redis, api, worker, beat)
+	$(COMPOSE_APP) up -d --build
+
+.PHONY: down
+down:  ## Stop all containers
+	$(COMPOSE_APP) down
+
+.PHONY: nuke
+nuke:  ## Stop all containers AND drop volumes (DESTRUCTIVE)
+	$(COMPOSE_APP) down -v
+
+.PHONY: ps
+ps:  ## Show container status
+	$(COMPOSE_APP) ps
+
+.PHONY: logs
+logs:  ## Tail all container logs
+	$(COMPOSE_APP) logs -f --tail=100
+
+##@ Database
+.PHONY: migrate
+migrate:  ## Apply all migrations
+	alembic upgrade head
+
+.PHONY: migrate-down
+migrate-down:  ## Roll back one migration
+	alembic downgrade -1
+
+.PHONY: revision
+revision:  ## Create a new autogen migration. Usage: make revision m="message"
+	@if [ -z "$(m)" ]; then echo "Usage: make revision m=\"description\""; exit 1; fi
+	alembic revision --autogenerate -m "$(m)"
+
+.PHONY: db-shell
+db-shell:  ## psql into the postgres container
+	$(COMPOSE_INFRA) exec postgres psql -U $${POSTGRES_USER:-appscope} -d $${POSTGRES_DB:-appscope}
+
+##@ API / Worker (local, no docker)
+.PHONY: api
+api:  ## Run FastAPI locally with reload
+	uvicorn apps.api.main:app --reload --host 0.0.0.0 --port 8000
+
+.PHONY: worker
+worker:  ## Run Celery worker locally
+	celery -A apps.scraper.celery_app:celery_app worker --loglevel=INFO --concurrency=2
+
+.PHONY: beat
+beat:  ## Run Celery beat locally
+	celery -A apps.scraper.celery_app:celery_app beat --loglevel=INFO
+
+##@ Pipeline (wired up in later steps)
+.PHONY: scrape-catalog
+scrape-catalog:  ## Discover + scrape all listing metadata (step 2/3 wires implementation)
+	$(PYTHON) -m apps.scraper.cli scrape-catalog
+
+.PHONY: scrape-reviews
+scrape-reviews:  ## Scrape reviews per prioritization tiers (step 3)
+	$(PYTHON) -m apps.scraper.cli scrape-reviews
+
+.PHONY: analyze
+analyze:  ## Compute metrics + complaint clusters + exports (step 4-5)
+	$(PYTHON) -m apps.analysis.cli run
+
+.PHONY: prds
+prds:  ## Generate top-N PRDs for review (step 6)
+	$(PYTHON) -m apps.prdgen.cli generate
+
+##@ Quality
+.PHONY: fmt
+fmt:  ## Format + autofix with ruff
+	ruff format .
+	ruff check --fix .
+
+.PHONY: lint
+lint:  ## Lint with ruff
+	ruff check .
+
+.PHONY: typecheck
+typecheck:  ## mypy
+	mypy apps db
+
+.PHONY: test
+test:  ## Run tests
+	pytest
+
+.PHONY: check
+check: lint typecheck test  ## Lint + typecheck + test

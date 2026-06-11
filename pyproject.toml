@@ -1,0 +1,86 @@
+[project]
+name = "shopify-app-intel"
+version = "0.1.0"
+description = "Shopify App Store intel pipeline: scrape -> rank -> generate PRDs."
+requires-python = ">=3.12"
+authors = [{ name = "Connor O'Dea" }]
+
+dependencies = [
+    # API
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+
+    # DB
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
+
+    # Workers
+    "celery[redis]>=5.4",
+    "redis>=5.2",
+
+    # Scraping
+    "httpx[http2]>=0.27",
+    "selectolax>=0.3.25",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.3",
+    "playwright>=1.49",
+    "tenacity>=9.0",
+
+    # Analysis
+    "pandas>=2.2",
+    "pyarrow>=18.0",
+    "scikit-learn>=1.5",
+    "sentence-transformers>=3.3",
+    "hdbscan>=0.8.40",
+    "numpy>=1.26",
+
+    # Anthropic
+    "anthropic>=0.40",
+
+    # Util
+    "structlog>=24.4",
+    "python-dotenv>=1.0",
+    "typer>=0.13",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-pyyaml",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["apps*", "db*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+strict = false
+ignore_missing_imports = true

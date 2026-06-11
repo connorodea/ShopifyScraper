@@ -1,0 +1,110 @@
+name: appscope
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: appscope-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-appscope}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-appscope}
+      POSTGRES_DB: ${POSTGRES_DB:-appscope}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-appscope} -d ${POSTGRES_DB:-appscope}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: appscope-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: appscope-api
+    restart: unless-stopped
+    command: uvicorn apps.api.main:app --host 0.0.0.0 --port 8000 --reload
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-appscope}:${POSTGRES_PASSWORD:-appscope}@postgres:5432/${POSTGRES_DB:-appscope}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-appscope}:${POSTGRES_PASSWORD:-appscope}@postgres:5432/${POSTGRES_DB:-appscope}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles: ["app"]
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: appscope-worker
+    restart: unless-stopped
+    command: celery -A apps.scraper.celery_app:celery_app worker --loglevel=INFO --concurrency=2
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-appscope}:${POSTGRES_PASSWORD:-appscope}@postgres:5432/${POSTGRES_DB:-appscope}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-appscope}:${POSTGRES_PASSWORD:-appscope}@postgres:5432/${POSTGRES_DB:-appscope}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./:/app
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles: ["app"]
+
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: appscope-beat
+    restart: unless-stopped
+    command: celery -A apps.scraper.celery_app:celery_app beat --loglevel=INFO
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-appscope}:${POSTGRES_PASSWORD:-appscope}@postgres:5432/${POSTGRES_DB:-appscope}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-appscope}:${POSTGRES_PASSWORD:-appscope}@postgres:5432/${POSTGRES_DB:-appscope}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./:/app
+    depends_on:
+      - redis
+    profiles: ["app"]
+
+volumes:
+  postgres_data:
+  redis_data:

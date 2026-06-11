@@ -1,0 +1,46 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Build
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# Project data
+data/raw/
+data/exports/*.csv
+data/exports/*.parquet
+!data/exports/.gitkeep
+
+# Docker volumes (if mounted locally)
+.docker/
+postgres_data/
+redis_data/
+
+# Logs
+*.log
+logs/
