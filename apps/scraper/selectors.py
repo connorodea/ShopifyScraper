@@ -95,3 +95,12 @@ REVIEWS_PAGE_REVIEW_ITEM: Final[list[str]] = [
     "div[data-review-content-id]",
 ]
 REVIEWS_PAGE_PAGINATION_NEXT: Final[str] = 'a[rel="next"]'
+
+# Inside a single review card:
+REVIEW_RATING_STARS: Final[str] = 'div[aria-label*="out of 5 stars"][role="img"]'
+REVIEW_DATE_TEXT: Final[str] = "div.tw-text-body-xs.tw-text-fg-tertiary"
+REVIEW_BODY_PARAGRAPHS: Final[str] = "[data-truncate-content-copy] p"
+REVIEW_MERCHANT_NAME: Final[str] = "span[title]"
+REVIEW_REPLY_CONTAINER: Final[str] = "[data-merchant-review-reply]"
+REVIEW_REPLY_HEADER: Final[str] = "div.tw-text-body-xs.tw-text-fg-tertiary"
+REVIEW_REPLY_BODY_PARAGRAPHS: Final[str] = "[data-reply-id] [data-truncate-content-copy] p"
