@@ -90,8 +90,13 @@ scrape-catalog:  ## Discover + scrape all listing metadata (step 2/3 wires imple
 	$(PYTHON) -m apps.scraper.cli scrape-catalog
 
 .PHONY: scrape-reviews
-scrape-reviews:  ## Scrape reviews per prioritization tiers (step 3)
-	$(PYTHON) -m apps.scraper.cli scrape-reviews
+scrape-reviews:  ## Scrape reviews for one app: `make scrape-reviews app=loop-returns`
+	@if [ -z "$(app)" ]; then echo "Usage: make scrape-reviews app=<app-handle>"; exit 1; fi
+	$(PYTHON) -m apps.scraper.cli scrape-reviews $(app)
+
+.PHONY: scrape-tier-1
+scrape-tier-1:  ## Tier-1 review crawl (returns + adjacent categories first)
+	$(PYTHON) -m apps.scraper.cli scrape-tier-1
 
 .PHONY: analyze
 analyze:  ## Compute metrics + complaint clusters + exports (step 4-5)

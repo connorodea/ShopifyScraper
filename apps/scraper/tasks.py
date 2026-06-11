@@ -19,7 +19,9 @@ from apps.db import session_scope
 from apps.logging_setup import get_logger
 from apps.scraper.http_client import _cache_path, polite_client
 from apps.scraper.listing_parser import parse_listing
+from apps.scraper.reviews_scraper import scrape_app_reviews
 from apps.scraper.sitemap import SITEMAP_ROOT_URL, discover_all_apps
+from apps.scraper.tiers import TIER_1_CATEGORY_PATTERNS
 from apps.scraper.upsert import (
     mark_apps_seen,
     upsert_categories,
@@ -112,6 +114,59 @@ def scrape_listing(self, app_handle: str) -> dict:
 # ---------------------------------------------------------------------------
 # refresh_tier_metadata
 # ---------------------------------------------------------------------------
+
+async def _scrape_reviews_async(
+    app_handle: str,
+    *,
+    max_pages_per_phase: int | None = None,
+) -> dict:
+    result = await scrape_app_reviews(app_handle, max_pages_per_phase=max_pages_per_phase)
+    return {
+        "app_handle": app_handle,
+        "phases": [p.as_dict() for p in result.phases],
+        "total_inserted": result.total_inserted,
+    }
+
+
+@shared_task(
+    name="apps.scraper.tasks.scrape_reviews",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=5,
+)
+def scrape_reviews(self, app_handle: str, *, max_pages_per_phase: int | None = None) -> dict:
+    return _run(_scrape_reviews_async(app_handle, max_pages_per_phase=max_pages_per_phase))
+
+
+async def _enumerate_tier_1_app_handles() -> list[str]:
+    """Return app handles whose category_handle matches any tier-1 pattern."""
+    from sqlalchemy import or_, select
+
+    from db.models import App, AppCategory
+
+    patterns = [AppCategory.category_handle.ilike(f"%{p}%") for p in TIER_1_CATEGORY_PATTERNS]
+    stmt = (
+        select(App.app_handle)
+        .join(AppCategory, AppCategory.app_id == App.id)
+        .where(or_(*patterns), App.delisted_at.is_(None))
+        .distinct()
+    )
+    async with session_scope() as session:
+        result = await session.execute(stmt)
+        return [row[0] for row in result.all()]
+
+
+@shared_task(name="apps.scraper.tasks.refresh_tier_1_reviews")
+def refresh_tier_1_reviews(max_pages_per_phase: int | None = None) -> dict:
+    """Fan out scrape_reviews for every tier-1 app currently in the DB."""
+    handles = _run(_enumerate_tier_1_app_handles())
+    for h in handles:
+        scrape_reviews.delay(h, max_pages_per_phase=max_pages_per_phase)
+    return {"enqueued": len(handles), "handles_sample": handles[:5]}
+
 
 @shared_task(name="apps.scraper.tasks.refresh_tier_metadata")
 def refresh_tier_metadata(limit: int | None = None) -> dict:

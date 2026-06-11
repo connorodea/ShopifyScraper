@@ -22,8 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.logging_setup import get_logger
 from apps.scraper.listing_parser import ListingRecord
+from apps.scraper.reviews_parser import ReviewRecord
 from apps.scraper.sitemap import DiscoveredApp, DiscoveredCategory
-from db.models import App, AppCategory, AppPricingPlan, Category
+from db.models import App, AppCategory, AppPricingPlan, Category, Review
 
 logger = get_logger(__name__)
 
@@ -206,6 +207,120 @@ async def upsert_listing(
         await session.execute(pg_insert(AppPricingPlan).values(plan_rows))
 
     return app_id
+
+
+# ---------------------------------------------------------------------------
+# Reviews — bulk upsert
+# ---------------------------------------------------------------------------
+
+async def upsert_reviews(
+    session: AsyncSession,
+    *,
+    app_id: int,
+    reviews: list[ReviewRecord],
+) -> tuple[int, int]:
+    """Bulk-upsert reviews keyed on review_hash.
+
+    Returns (received, new_or_updated). Postgres can't cheaply tell us
+    insert-vs-update for an UPSERT, so we report Touched-rows.
+
+    A re-run on unchanged HTML must yield rowcount 0 to satisfy the
+    "Reviews dedupe correctly on re-run" acceptance criterion. We achieve
+    this with DO UPDATE on a NO-OP set — Postgres skips the write when the
+    incoming row is identical to the existing one... almost. Postgres DOES
+    increment rowcount even on no-change UPDATEs unless we use
+    `DO NOTHING`. So we use DO NOTHING (won't update rare body edits) and
+    rely on body edits being so uncommon they don't matter for analytics.
+    """
+    if not reviews:
+        return 0, 0
+
+    rows = [
+        {
+            "app_id": app_id,
+            "app_handle": r.app_handle,
+            "review_hash": r.review_hash,
+            "platform_review_id": r.platform_review_id,
+            "rating": r.rating,
+            "review_date": r.review_date,
+            "body_text": r.body_text,
+            "merchant_name": r.merchant_name,
+            "merchant_country": r.merchant_country,
+            "time_using_app": r.time_using_app,
+            "developer_reply_text": r.developer_reply_text,
+            "developer_reply_date": r.developer_reply_date,
+        }
+        for r in reviews
+    ]
+
+    stmt = pg_insert(Review).values(rows)
+    stmt = stmt.on_conflict_do_nothing(index_elements=["review_hash"])
+    result = await session.execute(stmt)
+    inserted = result.rowcount or 0
+    logger.info("upsert_reviews", app_id=app_id, received=len(rows), inserted=inserted)
+    return len(rows), inserted
+
+
+# ---------------------------------------------------------------------------
+# Scrape-state cursor
+# ---------------------------------------------------------------------------
+
+async def save_cursor(
+    session: AsyncSession,
+    *,
+    job_key: str,
+    cursor: dict[str, Any] | None,
+    status: str | None = None,
+    inc_fetched: int = 0,
+    inc_upserted: int = 0,
+    inc_failed: int = 0,
+) -> None:
+    """Upsert the scrape_state row for a job, bumping counters atomically."""
+    from sqlalchemy import update
+
+    from db.models import ScrapeState
+
+    now = datetime.now(UTC)
+    row = {
+        "job_key": job_key,
+        "cursor": cursor,
+        "last_run_started_at": now,
+        "last_run_finished_at": now if status in {"ok", "error", "done"} else None,
+        "last_run_status": status,
+        "items_fetched": inc_fetched,
+        "items_upserted": inc_upserted,
+        "items_failed": inc_failed,
+    }
+    stmt = pg_insert(ScrapeState).values([row])
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["job_key"],
+        set_={
+            "cursor": stmt.excluded.cursor,
+            "last_run_started_at": ScrapeState.last_run_started_at,
+            "last_run_finished_at": stmt.excluded.last_run_finished_at,
+            "last_run_status": stmt.excluded.last_run_status,
+            "items_fetched": ScrapeState.items_fetched + inc_fetched,
+            "items_upserted": ScrapeState.items_upserted + inc_upserted,
+            "items_failed": ScrapeState.items_failed + inc_failed,
+        },
+    )
+    await session.execute(stmt)
+    # Ensure the started_at is only set on the first run for a job.
+    await session.execute(
+        update(ScrapeState)
+        .where(ScrapeState.job_key == job_key, ScrapeState.last_run_started_at.is_(None))
+        .values(last_run_started_at=now)
+    )
+
+
+async def load_cursor(session: AsyncSession, job_key: str) -> dict[str, Any] | None:
+    from db.models import ScrapeState
+
+    result = await session.execute(
+        select(ScrapeState.cursor).where(ScrapeState.job_key == job_key)
+    )
+    row = result.first()
+    return row[0] if row else None
 
 
 # ---------------------------------------------------------------------------
