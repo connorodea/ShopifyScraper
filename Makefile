@@ -12,6 +12,16 @@ COMPOSE ?= docker compose
 COMPOSE_INFRA = $(COMPOSE)
 COMPOSE_APP = $(COMPOSE) --profile app
 
+# Prefer the project venv binaries so `make test` etc. work without manual activation.
+VENV_BIN := $(CURDIR)/.venv/bin
+PYTEST   := $(VENV_BIN)/pytest
+RUFF     := $(VENV_BIN)/ruff
+MYPY     := $(VENV_BIN)/mypy
+ALEMBIC  := $(VENV_BIN)/alembic
+UVICORN  := $(VENV_BIN)/uvicorn
+CELERY   := $(VENV_BIN)/celery
+SHOPSCR  := $(VENV_BIN)/shopscraper
+
 .PHONY: help
 help:  ## Show this help
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage: make \033[36m<target>\033[0m\n\nTargets:\n"} \
@@ -68,16 +78,16 @@ logs:  ## Tail all container logs
 ##@ Database
 .PHONY: migrate
 migrate:  ## Apply all migrations
-	alembic upgrade head
+	$(ALEMBIC) upgrade head
 
 .PHONY: migrate-down
 migrate-down:  ## Roll back one migration
-	alembic downgrade -1
+	$(ALEMBIC) downgrade -1
 
 .PHONY: revision
 revision:  ## Create a new autogen migration. Usage: make revision m="message"
 	@if [ -z "$(m)" ]; then echo "Usage: make revision m=\"description\""; exit 1; fi
-	alembic revision --autogenerate -m "$(m)"
+	$(ALEMBIC) revision --autogenerate -m "$(m)"
 
 .PHONY: db-shell
 db-shell:  ## psql into the postgres container
@@ -86,15 +96,15 @@ db-shell:  ## psql into the postgres container
 ##@ API / Worker (local, no docker)
 .PHONY: api
 api:  ## Run FastAPI locally with reload
-	uvicorn apps.api.main:app --reload --host 0.0.0.0 --port 8000
+	$(UVICORN) apps.api.main:app --reload --host 0.0.0.0 --port 8000
 
 .PHONY: worker
 worker:  ## Run Celery worker locally
-	celery -A apps.scraper.celery_app:celery_app worker --loglevel=INFO --concurrency=2
+	$(CELERY) -A apps.scraper.celery_app:celery_app worker --loglevel=INFO --concurrency=2
 
 .PHONY: beat
 beat:  ## Run Celery beat locally
-	celery -A apps.scraper.celery_app:celery_app beat --loglevel=INFO
+	$(CELERY) -A apps.scraper.celery_app:celery_app beat --loglevel=INFO
 
 ##@ Pipeline (wired up in later steps)
 .PHONY: scrape-catalog
@@ -137,20 +147,20 @@ list-opportunities:  ## Dry-run: show top-N selected opportunities without calli
 ##@ Quality
 .PHONY: fmt
 fmt:  ## Format + autofix with ruff
-	ruff format .
-	ruff check --fix .
+	$(RUFF) format .
+	$(RUFF) check --fix .
 
 .PHONY: lint
 lint:  ## Lint with ruff
-	ruff check .
+	$(RUFF) check .
 
 .PHONY: typecheck
 typecheck:  ## mypy
-	mypy apps db
+	$(MYPY) apps db
 
 .PHONY: test
 test:  ## Run tests
-	pytest
+	$(PYTEST)
 
 .PHONY: check
 check: lint typecheck test  ## Lint + typecheck + test

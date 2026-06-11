@@ -50,6 +50,7 @@ from apps.analysis.scoring import (
     compute_opportunity_scores,
     evidence_for_category,
 )
+from apps.cli_style import print_result, status
 from apps.logging_setup import configure_logging, get_logger
 
 configure_logging()
@@ -89,8 +90,9 @@ async def _full_metrics() -> dict:
 @app.command("metrics")
 def metrics_cmd() -> None:
     """Compute per-app + category metrics; write CSV exports."""
-    result = asyncio.run(_full_metrics())
-    typer.echo(result)
+    with status("computing per-app + category metrics"):
+        result = asyncio.run(_full_metrics())
+    print_result("Metrics", result)
 
 
 @app.command("complaints")
@@ -114,12 +116,16 @@ def complaints_cmd(
         labeler = None if no_label else label_clusters_claude
         return mine_category_complaints(sliced, category_handle, labeler=labeler)
 
-    clusters = asyncio.run(_run())
-    typer.echo({
-        "category_handle": category_handle,
-        "cluster_count": len(clusters),
-        "labelled": sum(1 for c in clusters if c.label is not None),
-    })
+    with status(f"mining complaints in [brand]{category_handle}[/brand]"):
+        clusters = asyncio.run(_run())
+    print_result(
+        f"Complaints: {category_handle}",
+        {
+            "category_handle": category_handle,
+            "cluster_count": len(clusters),
+            "labelled": sum(1 for c in clusters if c.label is not None),
+        },
+    )
 
 
 @app.command("returns-deepdive")
@@ -174,8 +180,9 @@ def returns_deepdive_cmd(
             "exports": [str(deepdive_path), str(clusters_path)],
         }
 
-    result = asyncio.run(_run())
-    typer.echo(result)
+    with status("running returns deepdive (metrics + clusters + exports)"):
+        result = asyncio.run(_run())
+    print_result("Returns deepdive — thesis gate", result)
 
 
 @app.command("run")
@@ -247,8 +254,9 @@ def run_cmd(
             "vulnerable_incumbents_rows": len(vuln),
         }
 
-    result = asyncio.run(_run())
-    typer.echo(result)
+    with status("running full phase-2 pipeline"):
+        result = asyncio.run(_run())
+    print_result("Phase-2 run complete", result)
 
 
 @app.command("score")
@@ -292,7 +300,9 @@ def score_cmd(
         _ = reviews_neg
         return {"rows": len(scored), "csv": str(path)}
 
-    typer.echo(asyncio.run(_run()))
+    with status("re-scoring categories"):
+        result = asyncio.run(_run())
+    print_result("Opportunity scores updated", result)
 
 
 async def _persist_opportunity_scores(

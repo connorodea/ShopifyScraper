@@ -6,6 +6,7 @@ import asyncio
 
 import typer
 
+from apps.cli_style import print_result, progress_bar, status
 from apps.logging_setup import configure_logging, get_logger
 from apps.scraper.tasks import (
     _discover_apps_async,
@@ -17,21 +18,28 @@ from apps.scraper.tasks import (
 configure_logging()
 logger = get_logger(__name__)
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    rich_markup_mode="rich",
+    help="Discover apps, fetch listings, paginate reviews.",
+)
 
 
 @app.command("discover")
 def discover() -> None:
     """Pull sitemap.xml and upsert all app handles + categories."""
-    result = asyncio.run(_discover_apps_async())
-    typer.echo(result)
+    with status("fetching sitemap + child indexes"):
+        result = asyncio.run(_discover_apps_async())
+    print_result("Discovery complete", result)
 
 
 @app.command("scrape-listing")
 def scrape_listing(app_handle: str) -> None:
     """Fetch + parse + upsert a single listing by handle (e.g. 'loop-returns')."""
-    result = asyncio.run(_scrape_listing_async(app_handle))
-    typer.echo(result)
+    with status(f"scraping listing [brand]{app_handle}[/brand]"):
+        result = asyncio.run(_scrape_listing_async(app_handle))
+    print_result(f"Listing: {app_handle}", result)
 
 
 @app.command("scrape-catalog")
@@ -78,14 +86,18 @@ def scrape_catalog(
         logger.info("scrape_catalog_starting", target=len(handles))
         ok = 0
         fail = 0
-        for handle in handles:
-            try:
-                await _scrape_listing_async(handle)
-                ok += 1
-            except Exception as exc:
-                logger.exception("scrape_listing_failed", app_handle=handle, error=str(exc))
-                fail += 1
+        with progress_bar() as bar:
+            task = bar.add_task("scraping listings", total=len(handles))
+            for handle in handles:
+                try:
+                    await _scrape_listing_async(handle)
+                    ok += 1
+                except Exception as exc:
+                    logger.exception("scrape_listing_failed", app_handle=handle, error=str(exc))
+                    fail += 1
+                bar.update(task, advance=1, description=f"scraping listings · [muted]{handle}[/muted]")
         logger.info("scrape_catalog_done", ok=ok, fail=fail)
+        print_result("Catalog crawl complete", {"ok": ok, "failed": fail, "target": len(handles)})
 
     if inline:
         asyncio.run(_run())
@@ -96,7 +108,10 @@ def scrape_catalog(
 
     discover_apps.delay()
     refresh_tier_metadata.delay(limit=limit)
-    typer.echo("enqueued discover_apps + refresh_tier_metadata")
+    print_result(
+        "Enqueued via Celery",
+        {"discover_apps": True, "refresh_tier_metadata_limit": limit},
+    )
 
 
 @app.command("scrape-reviews")
@@ -109,8 +124,11 @@ def scrape_reviews_cmd(
     ),
 ) -> None:
     """Scrape reviews for one app: 1-star then 2-star then everything (resumable)."""
-    result = asyncio.run(_scrape_reviews_async(app_handle, max_pages_per_phase=max_pages_per_phase))
-    typer.echo(result)
+    with status(f"scraping reviews [brand]{app_handle}[/brand]"):
+        result = asyncio.run(
+            _scrape_reviews_async(app_handle, max_pages_per_phase=max_pages_per_phase)
+        )
+    print_result(f"Reviews: {app_handle}", result)
 
 
 @app.command("scrape-tier-1")
@@ -132,27 +150,32 @@ def scrape_tier_1(
     Requires that listings have been scraped (so app_categories is populated).
     """
     async def _run() -> None:
-        handles = await _enumerate_tier_1_app_handles()
+        with status("enumerating tier-1 apps"):
+            handles = await _enumerate_tier_1_app_handles()
         if limit:
             handles = handles[:limit]
         logger.info("tier_1_reviews_starting", target=len(handles))
         ok = 0
         fail = 0
-        for h in handles:
-            try:
-                await _scrape_reviews_async(h, max_pages_per_phase=max_pages_per_phase)
-                ok += 1
-            except Exception as exc:
-                logger.exception("scrape_reviews_failed", app_handle=h, error=str(exc))
-                fail += 1
+        with progress_bar() as bar:
+            task = bar.add_task("tier-1 reviews", total=len(handles))
+            for h in handles:
+                try:
+                    await _scrape_reviews_async(h, max_pages_per_phase=max_pages_per_phase)
+                    ok += 1
+                except Exception as exc:
+                    logger.exception("scrape_reviews_failed", app_handle=h, error=str(exc))
+                    fail += 1
+                bar.update(task, advance=1, description=f"tier-1 reviews · [muted]{h}[/muted]")
         logger.info("tier_1_reviews_done", ok=ok, fail=fail)
+        print_result("Tier-1 reviews complete", {"ok": ok, "failed": fail, "target": len(handles)})
 
     if inline:
         asyncio.run(_run())
         return
     from apps.scraper.tasks import refresh_tier_1_reviews
     refresh_tier_1_reviews.delay(max_pages_per_phase=max_pages_per_phase)
-    typer.echo("enqueued refresh_tier_1_reviews")
+    print_result("Enqueued tier-1 reviews via Celery", {"max_pages_per_phase": max_pages_per_phase})
 
 
 if __name__ == "__main__":

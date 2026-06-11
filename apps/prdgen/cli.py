@@ -40,6 +40,7 @@ from apps.analysis.scoring import (
     ScoringConfig,
     compute_opportunity_scores,
 )
+from apps.cli_style import console, list_table, print_result, status
 from apps.logging_setup import configure_logging, get_logger
 from apps.prdgen.evidence import assemble_evidence_pack
 from apps.prdgen.generator import (
@@ -164,7 +165,13 @@ def generate_cmd(
             ],
         }
 
-    typer.echo(asyncio.run(_run()))
+    with status("assembling evidence + generating PRDs"):
+        result = asyncio.run(_run())
+    print_result("PRD generation", result)
+    console.print(
+        "[hint]Human review gate:[/hint] inspect "
+        "[brand]data/exports/prds/[/brand] before any build kicks off."
+    )
 
 
 @app.command("list-opportunities")
@@ -216,7 +223,24 @@ def list_opportunities(
             for o in selected
         ]
 
-    typer.echo(asyncio.run(_run()))
+    with status("ranking + filtering opportunities"):
+        rows = asyncio.run(_run())
+    if not rows:
+        console.print("[warn]No opportunities qualified — check scoring.yaml / data freshness.[/warn]")
+        return
+    columns = ["rank", "category_handle", "slug", "composite_score", "returns_slot", "pinned"]
+    table_rows = [
+        [
+            r["rank"],
+            r["category_handle"],
+            r["slug"],
+            r["composite_score"],
+            r["is_returns_disposition_slot"],
+            r["pinned_reason"] or "",
+        ]
+        for r in rows
+    ]
+    console.print(list_table("Top opportunities", columns, table_rows))
 
 
 if __name__ == "__main__":
