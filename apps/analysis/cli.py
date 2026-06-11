@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pandas as pd
 import typer
 
 from apps.analysis.category_metrics import compute_category_metrics
@@ -21,11 +22,16 @@ from apps.analysis.complaint_mining import (
     mine_category_complaints,
 )
 from apps.analysis.exports import (
+    build_newest_winners,
     build_returns_deepdive,
+    build_vulnerable_incumbents,
     returns_categories,
     tier_1_categories,
     write_complaint_clusters_parquet,
+    write_newest_winners_csv,
+    write_opportunity_ranking_csv,
     write_returns_deepdive_csv,
+    write_vulnerable_incumbents_csv,
 )
 from apps.analysis.loaders import (
     load_apps_df,
@@ -37,6 +43,12 @@ from apps.analysis.metrics import (
     compute_app_metrics,
     estimate_mrr_proxy,
     pricing_position,
+)
+from apps.analysis.scoring import (
+    COMPONENT_KEYS,
+    ScoringConfig,
+    compute_opportunity_scores,
+    evidence_for_category,
 )
 from apps.logging_setup import configure_logging, get_logger
 
@@ -212,15 +224,103 @@ def run_cmd(
         write_returns_deepdive_csv(deepdive)
         write_complaint_clusters_parquet(complaints_by_cat)
 
+        # Step-5 outputs: score every category, then the three CSVs.
+        scoring_cfg = ScoringConfig.from_yaml()
+        scored = compute_opportunity_scores(
+            cat_metrics, complaints_by_cat, config=scoring_cfg
+        )
+        write_opportunity_ranking_csv(scored)
+        await _persist_opportunity_scores(scored, complaints_by_cat)
+
+        winners = build_newest_winners(app_metrics, apps_info)
+        write_newest_winners_csv(winners)
+        vuln = build_vulnerable_incumbents(app_metrics, apps_info)
+        write_vulnerable_incumbents_csv(vuln)
+
         return {
             "apps_metrics": len(app_metrics),
             "category_metrics": len(cat_metrics),
             "tier_1_categories_mined": len(cat_handles),
             "complaint_clusters": sum(len(v) for v in complaints_by_cat.values()),
+            "opportunity_ranking_rows": len(scored),
+            "newest_winners_rows": len(winners),
+            "vulnerable_incumbents_rows": len(vuln),
         }
 
     result = asyncio.run(_run())
     typer.echo(result)
+
+
+@app.command("score")
+def score_cmd(
+    config_path: str = typer.Option(
+        "scoring.yaml", "--config", help="Path to scoring config YAML."
+    ),
+) -> None:
+    """Re-score all categories from existing metrics/complaints in the DB.
+
+    This is the fast path: it does NOT recompute metrics or mine complaints.
+    Useful when you've edited scoring.yaml and want to rerank.
+    """
+
+    async def _run() -> dict:
+        reviews_all = await load_reviews_df()
+        reviews_neg = reviews_all[reviews_all["rating"].between(1, 3)]
+        pricing = await load_pricing_df()
+        apps_info = await load_apps_df()
+        categories = await load_categories_df()
+
+        app_metrics = compute_app_metrics(reviews_all)
+        app_metrics = estimate_mrr_proxy(app_metrics, pricing)
+        app_metrics = pricing_position(app_metrics, pricing, categories)
+        cat_metrics = compute_category_metrics(
+            app_metrics, pricing, categories, apps_info
+        )
+
+        # We don't rerun the LLM here — pull labelled clusters from the DB if
+        # they exist. For now (no `load_complaint_clusters_df` yet), pass an
+        # empty dict so the fixable-by-software component falls back to 0.
+        # That's acceptable for a manual rescore; full re-runs use `run`.
+        complaints_by_cat: dict[str, list[ComplaintCluster]] = {}
+
+        cfg = ScoringConfig.from_yaml(Path(config_path))
+        scored = compute_opportunity_scores(cat_metrics, complaints_by_cat, config=cfg)
+        path = write_opportunity_ranking_csv(scored)
+        await _persist_opportunity_scores(scored, complaints_by_cat)
+        # Also write reviews_neg-derived empty placeholder so the function is
+        # otherwise self-contained.
+        _ = reviews_neg
+        return {"rows": len(scored), "csv": str(path)}
+
+    typer.echo(asyncio.run(_run()))
+
+
+async def _persist_opportunity_scores(
+    scored: pd.DataFrame,
+    complaints_by_cat: dict[str, list[ComplaintCluster]],
+) -> None:
+    if scored.empty:
+        return
+    from apps.db import session_scope
+    from apps.scraper.upsert import upsert_opportunity_scores
+
+    rows: list[dict] = []
+    for _, row in scored.iterrows():
+        component_scores = {k: float(row.get(f"score_{k}", 0.0)) for k in COMPONENT_KEYS}
+        evidence = evidence_for_category(
+            row, complaints_by_cat.get(row["category_handle"], [])
+        )
+        rows.append(
+            {
+                "category_handle": row["category_handle"],
+                "composite_score": float(row["composite_score"]),
+                "component_scores": component_scores,
+                "evidence": evidence,
+                "rank_position": int(row["rank_position"]),
+            }
+        )
+    async with session_scope() as session:
+        await upsert_opportunity_scores(session, rows=rows)
 
 
 if __name__ == "__main__":

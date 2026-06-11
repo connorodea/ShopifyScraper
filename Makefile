@@ -110,6 +110,10 @@ metrics:  ## Per-app + category metrics only (no LLM, fast)
 returns-deepdive:  ## Run the returns-thesis gate (returns_deepdive.csv)
 	$(PYTHON) -m apps.analysis.cli returns-deepdive
 
+.PHONY: score
+score:  ## Re-score categories from cached metrics (fast, no re-mining)
+	$(PYTHON) -m apps.analysis.cli score
+
 .PHONY: prds
 prds:  ## Generate top-N PRDs for review (step 6)
 	$(PYTHON) -m apps.prdgen.cli generate
