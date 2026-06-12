@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# System-wide wrapper for the ShopifyScraper CLI.
+#
+# Routes the `shopscraper` command to the project's venv-installed entrypoint
+# so dependencies don't leak into the user's global environment.
+#
+# Project root is resolved at install time and pinned below — edit
+# SHOPSCRAPER_HOME if you move the repo.
+
+set -euo pipefail
+
+SHOPSCRAPER_HOME="${SHOPSCRAPER_HOME:-/Users/connorodea/Developer/ShopifyScraper}"
+VENV_BIN="${SHOPSCRAPER_HOME}/.venv/bin"
+
+if [[ ! -x "${VENV_BIN}/shopscraper" ]]; then
+  cat >&2 <<EOF
+shopscraper: venv not initialized at ${SHOPSCRAPER_HOME}/.venv
+
+To bootstrap:
+  cd "${SHOPSCRAPER_HOME}"
+  uv venv --python 3.12 .venv
+  uv pip install --python .venv/bin/python -e ".[dev]"
+
+Or set SHOPSCRAPER_HOME to override the project location.
+EOF
+  exit 1
+fi
+
+# cd into the project so .env / scoring.yaml / opportunities.yaml resolve.
+cd "${SHOPSCRAPER_HOME}"
+exec "${VENV_BIN}/shopscraper" "$@"

@@ -12,6 +12,16 @@ COMPOSE ?= docker compose
 COMPOSE_INFRA = $(COMPOSE)
 COMPOSE_APP = $(COMPOSE) --profile app
 
+# Prefer the project venv binaries so `make test` etc. work without manual activation.
+VENV_BIN := $(CURDIR)/.venv/bin
+PYTEST   := $(VENV_BIN)/pytest
+RUFF     := $(VENV_BIN)/ruff
+MYPY     := $(VENV_BIN)/mypy
+ALEMBIC  := $(VENV_BIN)/alembic
+UVICORN  := $(VENV_BIN)/uvicorn
+CELERY   := $(VENV_BIN)/celery
+SHOPSCR  := $(VENV_BIN)/shopscraper
+
 .PHONY: help
 help:  ## Show this help
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage: make \033[36m<target>\033[0m\n\nTargets:\n"} \
@@ -27,6 +37,18 @@ env:  ## Copy .env.example to .env (idempotent — does not overwrite)
 install:  ## Create venv and install dev deps
 	$(PYTHON) -m venv .venv
 	. .venv/bin/activate && pip install --upgrade pip setuptools wheel && pip install -e ".[dev]"
+
+.PHONY: install-cli
+install-cli:  ## Symlink the `shopscraper` wrapper into /opt/homebrew/bin
+	@chmod +x scripts/shopscraper
+	@ln -sf "$(PWD)/scripts/shopscraper" /opt/homebrew/bin/shopscraper
+	@echo "installed: /opt/homebrew/bin/shopscraper -> $(PWD)/scripts/shopscraper"
+	@shopscraper --help | head -5
+
+.PHONY: uninstall-cli
+uninstall-cli:  ## Remove the symlinked `shopscraper` wrapper
+	@rm -f /opt/homebrew/bin/shopscraper
+	@echo "removed /opt/homebrew/bin/shopscraper"
 
 ##@ Docker
 .PHONY: up
@@ -56,16 +78,16 @@ logs:  ## Tail all container logs
 ##@ Database
 .PHONY: migrate
 migrate:  ## Apply all migrations
-	alembic upgrade head
+	$(ALEMBIC) upgrade head
 
 .PHONY: migrate-down
 migrate-down:  ## Roll back one migration
-	alembic downgrade -1
+	$(ALEMBIC) downgrade -1
 
 .PHONY: revision
 revision:  ## Create a new autogen migration. Usage: make revision m="message"
 	@if [ -z "$(m)" ]; then echo "Usage: make revision m=\"description\""; exit 1; fi
-	alembic revision --autogenerate -m "$(m)"
+	$(ALEMBIC) revision --autogenerate -m "$(m)"
 
 .PHONY: db-shell
 db-shell:  ## psql into the postgres container
@@ -74,15 +96,15 @@ db-shell:  ## psql into the postgres container
 ##@ API / Worker (local, no docker)
 .PHONY: api
 api:  ## Run FastAPI locally with reload
-	uvicorn apps.api.main:app --reload --host 0.0.0.0 --port 8000
+	$(UVICORN) apps.api.main:app --reload --host 0.0.0.0 --port 8000
 
 .PHONY: worker
 worker:  ## Run Celery worker locally
-	celery -A apps.scraper.celery_app:celery_app worker --loglevel=INFO --concurrency=2
+	$(CELERY) -A apps.scraper.celery_app:celery_app worker --loglevel=INFO --concurrency=2
 
 .PHONY: beat
 beat:  ## Run Celery beat locally
-	celery -A apps.scraper.celery_app:celery_app beat --loglevel=INFO
+	$(CELERY) -A apps.scraper.celery_app:celery_app beat --loglevel=INFO
 
 ##@ Pipeline (wired up in later steps)
 .PHONY: scrape-catalog
@@ -110,6 +132,11 @@ metrics:  ## Per-app + category metrics only (no LLM, fast)
 returns-deepdive:  ## Run the returns-thesis gate (returns_deepdive.csv)
 	$(PYTHON) -m apps.analysis.cli returns-deepdive
 
+.PHONY: run-pipeline
+run-pipeline:  ## End-to-end: Colima + Postgres + discover + focused crawl + analysis (~20-30 min)
+	@chmod +x scripts/run_pipeline.sh
+	@scripts/run_pipeline.sh
+
 .PHONY: score
 score:  ## Re-score categories from cached metrics (fast, no re-mining)
 	$(PYTHON) -m apps.analysis.cli score
@@ -125,20 +152,20 @@ list-opportunities:  ## Dry-run: show top-N selected opportunities without calli
 ##@ Quality
 .PHONY: fmt
 fmt:  ## Format + autofix with ruff
-	ruff format .
-	ruff check --fix .
+	$(RUFF) format .
+	$(RUFF) check --fix .
 
 .PHONY: lint
 lint:  ## Lint with ruff
-	ruff check .
+	$(RUFF) check .
 
 .PHONY: typecheck
 typecheck:  ## mypy
-	mypy apps db
+	$(MYPY) apps db
 
 .PHONY: test
 test:  ## Run tests
-	pytest
+	$(PYTEST)
 
 .PHONY: check
 check: lint typecheck test  ## Lint + typecheck + test
