@@ -132,6 +132,11 @@ metrics:  ## Per-app + category metrics only (no LLM, fast)
 returns-deepdive:  ## Run the returns-thesis gate (returns_deepdive.csv)
 	$(PYTHON) -m apps.analysis.cli returns-deepdive
 
+.PHONY: run-pipeline
+run-pipeline:  ## End-to-end: Colima + Postgres + discover + focused crawl + analysis (~20-30 min)
+	@chmod +x scripts/run_pipeline.sh
+	@scripts/run_pipeline.sh
+
 .PHONY: score
 score:  ## Re-score categories from cached metrics (fast, no re-mining)
 	$(PYTHON) -m apps.analysis.cli score
